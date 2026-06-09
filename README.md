@@ -1,82 +1,89 @@
-# ANR Knowledge Pipeline
+# AOA_DB — ANR 분석 지식 베이스
 
-Cline 대화 로그에서 "해결된 ANR 분석" 사례를 구조화된 지식 자산으로 축적하고,
-나중에 에이전트가 새 분석 시 과거 사례를 참조(RAG)하게 하는 파이프라인.
+Cline(VSCode 확장)으로 ANR을 분석한 결과를 구조화된 케이스로 축적하고,
+다음 분석 시 에이전트가 과거 사례를 참조할 수 있게 하는 지식 베이스.
 
-## 구성
+---
+
+## 구조
 
 ```
-extractor/
-  extract_cases.py        # cline 로그 -> 케이스 후보 (검토 큐)
-  case_index.py           # 검토 확정 + 인덱스 빌드/쿼리
-  schema/case_schema.json # 케이스 스키마
-  review-queue/           # 추출됐지만 사람 확인 대기 (로컬)
-  anr-cases/              # 공유 Git repo 로 둘 부분
-    cases/*.json          #   확정 케이스 (1건 = 1파일)
-    index/lexical.json    #   검색 인덱스
+C:\Users\User\.anr-tool\AOA_DB\
+  case_index.py       # 인덱스 빌드 / 케이스 검색
+  case_schema.json    # 케이스 JSON 스키마
+  cases/              # 확정 케이스 (1건 = 1파일)
+  review-queue/       # 저장됐지만 사람 검토 대기
+  index/              # 검색 인덱스 (lexical.json)
 ```
+
+---
 
 ## 전체 흐름
 
-1. 엔지니어가 평소처럼 cline 으로 ANR 분석 (기존 워크플로우 그대로)
-2. 주기적으로 (cron / 수동) 추출 실행:
-   ```
-   export CASE_AUTHOR=$(whoami)
-   python extractor/extract_cases.py extract-all
-   ```
-   → ANR 키워드 1차 필터 → LLM 이 "해결됨" 판정한 것만 `review-queue/` 에 적재
-3. 사람이 `review-queue/*.json` 을 눈으로 확인 (오분류·민감정보 거름)
-4. 확정:
-   ```
-   python extractor/case_index.py promote <case_id>
-   ```
-   → `anr-cases/cases/` 로 이동
-5. 인덱스 재생성 후 공유 repo 에 커밋:
-   ```
-   python extractor/case_index.py build
-   cd anr-cases && git add . && git commit -m "add case <id>" && git push
-   ```
-   (품질 게이트가 필요하면 push 대신 PR)
+1. Cline에서 `/anr2 <덤프경로>` 실행
+2. 파서가 덤프를 파싱하고 에이전트가 분석
+3. 분석 완료 후 "저장할까요?" → 승인
+4. `review-queue/`에 케이스 JSON 저장 + VSCode에서 파일 열림
+5. 내용 확인 후 `ok` 입력
+6. `cases/`로 이동 + 인덱스 재빌드 + git push 자동 실행
 
-## 환경변수
+---
 
-| 변수 | 용도 | 기본값 |
-|---|---|---|
-| `CLINE_STORAGE_DIR` | cline 로그 경로 강제 지정 (VSCodium/Insiders 등) | OS별 자동탐지 |
-| `EXTRACTOR_MODEL` | 추출용 모델 | claude-sonnet-4 |
-| `ANTHROPIC_API_KEY` | LLM 호출 키 (사내 게이트웨이면 call_llm 교체) | - |
-| `CASE_AUTHOR` | 케이스 작성자 표기 | unknown |
-| `REVIEW_QUEUE_DIR` / `CASES_DIR` / `INDEX_DIR` | 경로 override | 위 구조 |
+## 워크플로우 파일 위치
 
-## 에이전트가 과거 사례를 참조하게 하기 (RAG)
-
-글로벌 룰 파일(.clinerules)에 아래를 추가하면, 분석 시작 시 에이전트가 먼저 유사 사례를 조회한다.
-parser/rules 와 함께 install stub 로 배포하면 된다.
-
-```markdown
-## ANR 분석 시 과거 사례 우선 참조
-
-덤프 분석을 시작하기 전에, 반드시 먼저 과거 해결 사례를 조회한다:
-
-1. anr_parser 로 덤프를 파싱해 핵심 스택과 증상 키워드를 뽑는다.
-2. 그 키워드로 사례 인덱스를 조회한다:
-   `python case_index.py query "<핵심 스택 + 증상 키워드>"`
-3. 반환된 top 사례의 diagnosis_path / root_cause / resolution 을
-   현재 덤프와 대조한다.
-4. 유사 사례가 있으면 보고서에 "유사 과거 사례: <case_id>" 로 인용하고,
-   그 진단 경로를 출발점으로 삼되 현재 덤프로 반드시 재검증한다.
-5. 유사 사례가 없으면 평소대로 처음부터 분석한다.
-
-과거 사례는 참고이지 정답이 아니다. 항상 현재 덤프로 검증할 것.
+```
+C:\Users\User\Documents\Cline\Workflows\anr2.md
 ```
 
-## 확장 메모
+Cline에서 `/anr2 <덤프파일경로>` 로 호출.
 
-- **lexical → vector**: `case_index.py` 의 build/query 를 임베딩 기반으로 교체 가능.
-  한국어 혼용이라 다국어 임베딩 모델(예: multilingual-e5) 권장. 현재 lexical 도
-  한글 토큰화를 지원하므로 초기엔 충분.
-- **자동 트리거**: extract-all 을 git pre-push hook 이나 야간 cron 에 걸면 무인화.
-  단, 3번(사람 확인) 단계는 남기는 걸 권장 — 노이즈 케이스가 DB를 오염시키는 걸 막는다.
-- **민감정보**: 로그에 사번/내부경로/스택의 사내 패키지명이 들어갈 수 있다.
-  review 단계에서 거르거나, extract 프롬프트에 마스킹 규칙을 추가할 것.
+---
+
+## 파서 위치
+
 ```
+C:\Users\User\.anr-tool\anr_parse.py  (v1.39 이상)
+```
+
+---
+
+## 케이스 스키마 주요 필드
+
+| 필드 | 설명 |
+|---|---|
+| `anr_type` | input_dispatch / broadcast / service / content_provider / unknown |
+| `symptom` | 한 문장 증상 요약 |
+| `key_stack` | 메인스레드 블로킹 핵심 프레임 |
+| `diagnosis_path` | 단서 → 가설 → 검증 단계별 추론 흐름 (핵심 자산) |
+| `root_cause` | 최종 근본 원인 |
+| `resolution` | 적용한 해결책 |
+| `confidence` | confirmed / likely / unverified |
+
+---
+
+## 검색 (case_index.py)
+
+```bash
+# 인덱스 재빌드
+python case_index.py build
+
+# 유사 케이스 검색
+python case_index.py query "Dagger DoubleCheck 락 경합"
+
+# 검토 완료 케이스 확정
+python case_index.py promote <case-id>
+```
+
+검색은 TF-IDF 키워드 매칭 방식. 케이스가 쌓일수록 정확도 향상.
+추후 벡터 검색으로 교체 예정.
+
+---
+
+## 팀 공유
+
+케이스가 `git push` 되면 팀원은:
+```bash
+git pull
+python case_index.py build
+```
+으로 최신 케이스와 인덱스를 동기화할 수 있다.
