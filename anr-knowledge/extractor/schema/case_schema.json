@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ANR Case",
+  "type": "object",
+  "required": ["case_id", "created_at", "symptom", "root_cause", "diagnosis_path", "resolution"],
+  "properties": {
+    "case_id":       { "type": "string", "description": "안정적 식별자. 권장: 날짜 + 짧은 해시 (예: 2026-06-02-a3f9)" },
+    "created_at":    { "type": "string", "format": "date-time" },
+    "source_task_id":{ "type": "string", "description": "원본 cline task id (추적용)" },
+    "author":        { "type": "string", "description": "익명/사번/이름 등 팀 정책에 맞게" },
+
+    "anr_type":      { "type": "string", "enum": ["input_dispatch", "broadcast", "service", "content_provider", "unknown"] },
+    "symptom":       { "type": "string", "description": "한 문장 증상 요약" },
+
+    "key_stack":     { "type": "string", "description": "메인스레드 블로킹 핵심 프레임 (정규화/축약)" },
+    "components":    { "type": "array", "items": { "type": "string" }, "description": "관련 패키지/클래스/모듈" },
+
+    "diagnosis_path": {
+      "type": "array",
+      "description": "전문가의 진단 추론 단계. 자산성의 핵심.",
+      "items": {
+        "type": "object",
+        "required": ["observation", "hypothesis"],
+        "properties": {
+          "observation": { "type": "string", "description": "관찰한 단서" },
+          "hypothesis":  { "type": "string", "description": "그로부터 세운 가설" },
+          "verification":{ "type": "string", "description": "어떻게 검증/배제했나" }
+        }
+      }
+    },
+
+    "root_cause":    { "type": "string", "description": "최종 근본 원인" },
+    "resolution":    { "type": "string", "description": "적용한 해결책" },
+
+    "tags":          { "type": "array", "items": { "type": "string" } },
+    "confidence":    { "type": "string", "enum": ["confirmed", "likely", "unverified"], "default": "likely" }
+  }
+}
